@@ -1,0 +1,636 @@
+-- DEV TEST PANEL (XENO EXECUTOR COMPATIBLE)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- SETTINGS
+local flying = false
+local speed = 60
+local boostMultiplier = 2
+local boosting = false
+
+local espEnabled = false
+local fovEnabled = false
+local fovSize = 150
+
+local bodyVelocity
+local bodyGyro
+
+-- =========================
+-- UI PROTECTION FOR EXECUTORS (XENO FIX)
+-- =========================
+local uiParent
+if gethui then
+	uiParent = gethui() -- Xeno's secure UI container
+else
+	-- Fallback if gethui is somehow unavailable
+	local success, result = pcall(function() return CoreGui end)
+	if success and result then
+		uiParent = CoreGui
+	else
+		uiParent = LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
+
+-- Clean up previous injection if it exists
+if uiParent:FindFirstChild("DevPanel_Xeno") then
+	uiParent:FindFirstChild("DevPanel_Xeno"):Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "DevPanel_Xeno"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = uiParent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 400, 0, 280)
+frame.Position = UDim2.new(0.5, -200, 0.5, -140)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = false -- We use custom dragging below
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = frame
+
+-- TOP BAR (Title only)
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 35)
+topBar.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+topBar.BorderSizePixel = 0
+topBar.Active = true
+topBar.Parent = frame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 12)
+topCorner.Parent = topBar
+
+-- Fix bottom corners of top bar
+local topBarMask = Instance.new("Frame")
+topBarMask.Size = UDim2.new(1, 0, 0, 12)
+topBarMask.Position = UDim2.new(0, 0, 1, -12)
+topBarMask.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+topBarMask.BorderSizePixel = 0
+topBarMask.Parent = topBar
+
+-- TITLE
+local title = Instance.new("TextLabel")
+title.Text = "Developer Panel (Xeno)"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextColor3 = Color3.new(1, 1, 1)
+title.BackgroundTransparency = 1
+title.Position = UDim2.new(0, 15, 0, 0)
+title.Size = UDim2.new(1, -15, 1, 0)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = topBar
+
+-- DIVIDER LINE
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, 0, 0, 1)
+divider.Position = UDim2.new(0, 0, 0, 35)
+divider.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+divider.BorderSizePixel = 0
+divider.Parent = frame
+
+-- TAB HOLDER
+local tabHolder = Instance.new("Frame")
+tabHolder.Size = UDim2.new(1, -20, 0, 36)
+tabHolder.Position = UDim2.new(0, 10, 0, 38)
+tabHolder.BackgroundTransparency = 1
+tabHolder.Parent = frame
+
+-- TAB CREATOR
+local function createTab(name, position)
+	local tab = Instance.new("TextButton")
+	tab.Size = UDim2.new(0.32, -4, 1, 0)
+	tab.Position = UDim2.new(position * 0.333, 0, 0, 0)
+	tab.Text = name
+	tab.Font = Enum.Font.GothamMedium
+	tab.TextSize = 13
+	tab.TextColor3 = Color3.fromRGB(220, 220, 220)
+	tab.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	tab.BorderSizePixel = 0
+	tab.Parent = tabHolder
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = tab
+
+	tab.MouseEnter:Connect(function()
+		if tab.BackgroundColor3 ~= Color3.fromRGB(0, 170, 255) then
+			tab.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+		end
+	end)
+
+	tab.MouseLeave:Connect(function()
+		if tab.BackgroundColor3 ~= Color3.fromRGB(0, 170, 255) then
+			tab.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+		end
+	end)
+
+	return tab
+end
+
+local movementTab = createTab("Movement", 0)
+local espTab = createTab("ESP", 1)
+local camTab = createTab("Camera", 2)
+
+-- PAGE HOLDER
+local pageHolder = Instance.new("Frame")
+pageHolder.Size = UDim2.new(1, -20, 1, -90)
+pageHolder.Position = UDim2.new(0, 10, 0, 80)
+pageHolder.BackgroundTransparency = 1
+pageHolder.Parent = frame
+
+local movementPage = Instance.new("Frame")
+movementPage.Size = UDim2.new(1, 0, 1, 0)
+movementPage.BackgroundTransparency = 1
+movementPage.Parent = pageHolder
+
+local espPage = Instance.new("Frame")
+espPage.Size = UDim2.new(1, 0, 1, 0)
+espPage.BackgroundTransparency = 1
+espPage.Visible = false
+espPage.Parent = pageHolder
+
+local camPage = Instance.new("Frame")
+camPage.Size = UDim2.new(1, 0, 1, 0)
+camPage.BackgroundTransparency = 1
+camPage.Visible = false
+camPage.Parent = pageHolder
+
+-- TAB SWITCHING FUNCTION
+local function switchTab(tab, page)
+	movementTab.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	espTab.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	camTab.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	
+	movementPage.Visible = false
+	espPage.Visible = false
+	camPage.Visible = false
+	
+	tab.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+	page.Visible = true
+end
+
+movementTab.MouseButton1Click:Connect(function() switchTab(movementTab, movementPage) end)
+espTab.MouseButton1Click:Connect(function() switchTab(espTab, espPage) end)
+camTab.MouseButton1Click:Connect(function() switchTab(camTab, camPage) end)
+
+switchTab(movementTab, movementPage)
+
+-- =========================
+-- MOVEMENT PAGE
+-- =========================
+
+local flyLabel = Instance.new("TextLabel")
+flyLabel.Text = "Press F to Toggle Fly"
+flyLabel.Font = Enum.Font.Gotham
+flyLabel.TextColor3 = Color3.fromRGB(220, 220, 220)
+flyLabel.TextSize = 14
+flyLabel.BackgroundTransparency = 1
+flyLabel.Size = UDim2.new(1, 0, 0, 30)
+flyLabel.Position = UDim2.new(0, 0, 0, 5)
+flyLabel.Parent = movementPage
+
+local shiftLabel = Instance.new("TextLabel")
+shiftLabel.Text = "Hold Shift to Boost"
+shiftLabel.Size = UDim2.new(1, 0, 0, 20)
+shiftLabel.Position = UDim2.new(0, 0, 0, 30)
+shiftLabel.BackgroundTransparency = 1
+shiftLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+shiftLabel.Font = Enum.Font.Gotham
+shiftLabel.TextSize = 11
+shiftLabel.Parent = movementPage
+
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Text = "Speed: 60"
+speedLabel.Size = UDim2.new(1, 0, 0, 25)
+speedLabel.Position = UDim2.new(0, 0, 0, 55)
+speedLabel.BackgroundTransparency = 1
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
+speedLabel.Font = Enum.Font.GothamMedium
+speedLabel.TextSize = 13
+speedLabel.Parent = movementPage
+
+-- SPEED SLIDER
+local sliderBack = Instance.new("Frame")
+sliderBack.Size = UDim2.new(0.8, 0, 0, 12)
+sliderBack.Position = UDim2.new(0.1, 0, 0, 85)
+sliderBack.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+sliderBack.BorderSizePixel = 0
+sliderBack.Parent = movementPage
+
+local sliderCorner = Instance.new("UICorner")
+sliderCorner.CornerRadius = UDim.new(1, 0)
+sliderCorner.Parent = sliderBack
+
+local slider = Instance.new("Frame")
+slider.Size = UDim2.new(0.22, 0, 1, 0)
+slider.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+slider.BorderSizePixel = 0
+slider.Parent = sliderBack
+
+local sliderFillCorner = Instance.new("UICorner")
+sliderFillCorner.CornerRadius = UDim.new(1, 0)
+sliderFillCorner.Parent = slider
+
+local draggingSpeed = false
+
+sliderBack.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		draggingSpeed = true
+		local pos = (input.Position.X - sliderBack.AbsolutePosition.X) / sliderBack.AbsoluteSize.X
+		pos = math.clamp(pos, 0, 1)
+		slider.Size = UDim2.new(pos, 0, 1, 0)
+		speed = math.floor(20 + pos * 200)
+		speedLabel.Text = "Speed: " .. tostring(speed)
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		draggingSpeed = false
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if draggingSpeed and input.UserInputType == Enum.UserInputType.MouseMovement then
+		local pos = (input.Position.X - sliderBack.AbsolutePosition.X) / sliderBack.AbsoluteSize.X
+		pos = math.clamp(pos, 0, 1)
+
+		slider.Size = UDim2.new(pos, 0, 1, 0)
+		speed = math.floor(20 + pos * 200)
+		speedLabel.Text = "Speed: " .. tostring(speed)
+	end
+end)
+
+-- =========================
+-- ESP PAGE
+-- =========================
+
+local espToggle = Instance.new("TextButton")
+espToggle.Size = UDim2.new(0.6, 0, 0, 45)
+espToggle.Position = UDim2.new(0.2, 0, 0, 20)
+espToggle.Text = "Box ESP: OFF"
+espToggle.Font = Enum.Font.GothamMedium
+espToggle.TextSize = 14
+espToggle.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+espToggle.TextColor3 = Color3.new(1, 1, 1)
+espToggle.BorderSizePixel = 0
+espToggle.Parent = espPage
+
+local espCorner = Instance.new("UICorner")
+espCorner.CornerRadius = UDim.new(0, 10)
+espCorner.Parent = espToggle
+
+espToggle.MouseButton1Click:Connect(function()
+	espEnabled = not espEnabled
+	espToggle.Text = "Box ESP: " .. (espEnabled and "ON" or "OFF")
+	espToggle.BackgroundColor3 = espEnabled and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(45, 45, 45)
+end)
+
+local espInfo = Instance.new("TextLabel")
+espInfo.Text = "Shows boxes around other players"
+espInfo.Size = UDim2.new(1, 0, 0, 20)
+espInfo.Position = UDim2.new(0, 0, 0, 75)
+espInfo.BackgroundTransparency = 1
+espInfo.TextColor3 = Color3.fromRGB(150, 150, 150)
+espInfo.Font = Enum.Font.Gotham
+espInfo.TextSize = 11
+espInfo.Parent = espPage
+
+-- =========================
+-- CAMERA PAGE
+-- =========================
+
+local fovToggle = Instance.new("TextButton")
+fovToggle.Size = UDim2.new(0.6, 0, 0, 45)
+fovToggle.Position = UDim2.new(0.2, 0, 0, 10)
+fovToggle.Text = "FOV Circle: OFF"
+fovToggle.Font = Enum.Font.GothamMedium
+fovToggle.TextSize = 14
+fovToggle.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+fovToggle.TextColor3 = Color3.new(1, 1, 1)
+fovToggle.BorderSizePixel = 0
+fovToggle.Parent = camPage
+
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(0, 10)
+fovCorner.Parent = fovToggle
+
+fovToggle.MouseButton1Click:Connect(function()
+	fovEnabled = not fovEnabled
+	fovToggle.Text = "FOV Circle: " .. (fovEnabled and "ON" or "OFF")
+	fovToggle.BackgroundColor3 = fovEnabled and Color3.fromRGB(0, 170, 255) or Color3.fromRGB(45, 45, 45)
+end)
+
+local fovLabel = Instance.new("TextLabel")
+fovLabel.Text = "FOV Size: 150"
+fovLabel.Size = UDim2.new(1, 0, 0, 25)
+fovLabel.Position = UDim2.new(0, 0, 0, 70)
+fovLabel.BackgroundTransparency = 1
+fovLabel.TextColor3 = Color3.new(1, 1, 1)
+fovLabel.Font = Enum.Font.GothamMedium
+fovLabel.TextSize = 13
+fovLabel.Parent = camPage
+
+-- FOV SLIDER
+local fovBack = Instance.new("Frame")
+fovBack.Size = UDim2.new(0.8, 0, 0, 12)
+fovBack.Position = UDim2.new(0.1, 0, 0, 100)
+fovBack.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+fovBack.BorderSizePixel = 0
+fovBack.Parent = camPage
+
+local fovBackCorner = Instance.new("UICorner")
+fovBackCorner.CornerRadius = UDim.new(1, 0)
+fovBackCorner.Parent = fovBack
+
+local fovSlider = Instance.new("Frame")
+fovSlider.Size = UDim2.new(0.25, 0, 1, 0)
+fovSlider.BackgroundColor3 = Color3.fromRGB(0, 170, 255)
+fovSlider.BorderSizePixel = 0
+fovSlider.Parent = fovBack
+
+local fovSliderCorner = Instance.new("UICorner")
+fovSliderCorner.CornerRadius = UDim.new(1, 0)
+fovSliderCorner.Parent = fovSlider
+
+local dragFOV = false
+
+fovBack.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragFOV = true
+		local pos = (input.Position.X - fovBack.AbsolutePosition.X) / fovBack.AbsoluteSize.X
+		pos = math.clamp(pos, 0, 1)
+		fovSlider.Size = UDim2.new(pos, 0, 1, 0)
+		fovSize = math.floor(50 + pos * 400)
+		fovLabel.Text = "FOV Size: " .. tostring(fovSize)
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragFOV = false
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if dragFOV and input.UserInputType == Enum.UserInputType.MouseMovement then
+		local pos = (input.Position.X - fovBack.AbsolutePosition.X) / fovBack.AbsoluteSize.X
+		pos = math.clamp(pos, 0, 1)
+
+		fovSlider.Size = UDim2.new(pos, 0, 1, 0)
+		fovSize = math.floor(50 + pos * 400)
+		fovLabel.Text = "FOV Size: " .. tostring(fovSize)
+	end
+end)
+
+-- =========================
+-- FLY SYSTEM
+-- =========================
+
+local function startFly()
+	local char = LocalPlayer.Character
+	if not char then return end
+
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+
+	bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bodyVelocity.Velocity = Vector3.zero
+	bodyVelocity.Parent = hrp
+
+	bodyGyro = Instance.new("BodyGyro")
+	bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	bodyGyro.P = 9e4
+	bodyGyro.Parent = hrp
+
+	flying = true
+end
+
+local function stopFly()
+	flying = false
+
+	if bodyVelocity then
+		bodyVelocity:Destroy()
+		bodyVelocity = nil
+	end
+
+	if bodyGyro then
+		bodyGyro:Destroy()
+		bodyGyro = nil
+	end
+end
+
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+
+	if input.KeyCode == Enum.KeyCode.F then
+		if flying then 
+			stopFly() 
+		else 
+			startFly() 
+		end
+	end
+
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		boosting = true
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		boosting = false
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if flying then
+		local char = LocalPlayer.Character
+		if not char then return end
+
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if not hrp or not bodyVelocity or not bodyGyro then return end
+
+		local dir = hrp.CFrame.LookVector
+
+		local finalSpeed = speed
+		if boosting then
+			finalSpeed = speed * boostMultiplier
+		end
+
+		bodyVelocity.Velocity = dir * finalSpeed
+		bodyGyro.CFrame = Camera.CFrame
+	end
+end)
+
+-- =========================
+-- 2D LINE ESP (FIXED)
+-- =========================
+
+local esp = {}
+
+local function createESP(player)
+	if not Drawing then return end -- Check if executor supports Drawing API
+	local lines = {}
+
+	for i = 1, 4 do
+		local line = Drawing.new("Line")
+		line.Thickness = 2
+		line.Color = Color3.fromRGB(255, 0, 0)
+		line.Visible = false
+		lines[i] = line
+	end
+
+	esp[player] = lines
+end
+
+if Drawing then
+	for _, p in pairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			createESP(p)
+		end
+	end
+
+	Players.PlayerAdded:Connect(function(p)
+		if p ~= LocalPlayer then
+			createESP(p)
+		end
+	end)
+
+	Players.PlayerRemoving:Connect(function(p)
+		if esp[p] then
+			for _, l in pairs(esp[p]) do
+				l:Remove()
+			end
+			esp[p] = nil
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		for player, lines in pairs(esp) do
+			if espEnabled and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+				local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+				local head = player.Character:FindFirstChild("Head") or hrp
+				
+				-- Grab Top and Bottom positions in pure 3D Relative Space
+				local top3D = head.Position + Vector3.new(0, (head.Size.Y / 2) + 0.5, 0)
+				local bottom3D = hrp.Position - Vector3.new(0, 3, 0)
+				
+				local topPos = Camera:WorldToViewportPoint(top3D)
+				local bottomPos = Camera:WorldToViewportPoint(bottom3D)
+				local hrpPos = Camera:WorldToViewportPoint(hrp.Position)
+				
+				-- Render only if player is in front of the camera using Depth check (Z > 0)
+				if topPos.Z > 0 and bottomPos.Z > 0 then
+					local height = math.abs(topPos.Y - bottomPos.Y)
+					local width = height * 0.65 -- Adjust this decimal up or down slightly to change how wide the box is
+					
+					-- Define 4 Corners (Always perfectly vertical in 2D space relative to player's waist)
+					local tl = Vector2.new(hrpPos.X - width / 2, topPos.Y)
+					local tr = Vector2.new(hrpPos.X + width / 2, topPos.Y)
+					local bl = Vector2.new(hrpPos.X - width / 2, bottomPos.Y)
+					local br = Vector2.new(hrpPos.X + width / 2, bottomPos.Y)
+					
+					-- Draw the box lines
+					lines[1].From = tl
+					lines[1].To = tr
+					
+					lines[2].From = tr
+					lines[2].To = br
+					
+					lines[3].From = br
+					lines[3].To = bl
+					
+					lines[4].From = bl
+					lines[4].To = tl
+					
+					for _, l in pairs(lines) do
+						l.Visible = true
+					end
+				else
+					for _, l in pairs(lines) do
+						l.Visible = false
+					end
+				end
+			else
+				for _, l in pairs(lines) do
+					l.Visible = false
+				end
+			end
+		end
+	end)
+end
+
+-- =========================
+-- FOV CIRCLE
+-- =========================
+
+if Drawing then
+	local fovCircle = Drawing.new("Circle")
+	fovCircle.Radius = fovSize
+	fovCircle.Thickness = 2
+	fovCircle.Color = Color3.fromRGB(0, 170, 255)
+	fovCircle.Filled = false
+	fovCircle.Visible = false
+	fovCircle.NumSides = 64
+
+	RunService.RenderStepped:Connect(function()
+		fovCircle.Position = UIS:GetMouseLocation()
+		fovCircle.Radius = fovSize
+		fovCircle.Visible = fovEnabled
+	end)
+end
+
+-- =========================
+-- DRAGGABLE UI (CUSTOM)
+-- =========================
+
+local draggingUI = false
+local dragInput, dragStart, startPos
+
+topBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		draggingUI = true
+		dragStart = input.Position
+		startPos = frame.Position
+		
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				draggingUI = false
+			end
+		end)
+	end
+end)
+
+topBar.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if input == dragInput and draggingUI then
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+print("Dev Panel Injected Successfully!")
